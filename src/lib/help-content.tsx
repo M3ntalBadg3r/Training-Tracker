@@ -2548,15 +2548,48 @@ const helpSections: Record<string, HelpSection> = {
           <tbody>
             <tr><td><strong>Local Filesystem</strong></td><td>A folder inside the server&rsquo;s exports folder</td></tr>
             <tr><td><strong>Email</strong></td><td>SMTP credentials + recipient address</td></tr>
-            <tr><td><strong>Google Drive</strong></td><td>An OAuth Client ID + Secret. Connect via the wizard — Training Tracker captures the refresh token automatically.</td></tr>
-            <tr><td><strong>Box</strong></td><td>A Custom App Client ID + Secret (User Authentication OAuth 2.0). Connect via the wizard — Training Tracker captures the refresh token automatically.</td></tr>
-            <tr><td><strong>OneDrive</strong></td><td>An Entra (Azure AD) Web app Client ID + Secret. Connect via the wizard — Training Tracker captures a delegated refresh token; uploads land in your own OneDrive.</td></tr>
+            <tr><td><strong>Google Drive</strong>{" "}<em>(disabled by default)</em></td><td>An OAuth Client ID + Secret. Connect via the wizard — Training Tracker captures the refresh token automatically.</td></tr>
+            <tr><td><strong>Box</strong>{" "}<em>(disabled by default)</em></td><td>A Custom App Client ID + Secret (User Authentication OAuth 2.0). Connect via the wizard — Training Tracker captures the refresh token automatically.</td></tr>
+            <tr><td><strong>OneDrive</strong>{" "}<em>(disabled by default)</em></td><td>An Entra (Azure AD) Web app Client ID + Secret. Connect via the wizard — Training Tracker captures a delegated refresh token; uploads land in your own OneDrive.</td></tr>
           </tbody>
         </table>
 
+        <h3>Cloud destinations are disabled by default</h3>
+        <p>
+          <strong>Google Drive</strong>, <strong>Box</strong> and{" "}
+          <strong>OneDrive</strong>{" "}are switched off unless a server
+          administrator enables them. While a provider is disabled it does not
+          appear in the Destination list, in the Provider Credentials section or
+          in the credential-expiry banner, and the server refuses to save,
+          connect, test or run anything for it. If you do not see a cloud
+          destination you expected, that is why.
+        </p>
+        <p>
+          To enable one, a server administrator adds{" "}
+          <code>CLOUD_EXPORT_PROVIDERS</code>{" "}to the server&rsquo;s{" "}
+          <code>.env</code>{" "}file and restarts the app &mdash; for example{" "}
+          <code>CLOUD_EXPORT_PROVIDERS=&quot;onedrive&quot;</code>, or{" "}
+          <code>google-drive,box,onedrive</code>{" "}for all three. No rebuild is
+          needed. Check first that your organisation has approved sending report
+          data to that provider.
+        </p>
+        <p>
+          <strong>On an upgraded server</strong>, a cloud provider that already
+          had a saved credential or a schedule stays enabled until{" "}
+          <code>CLOUD_EXPORT_PROVIDERS</code>{" "}is set, so nothing that worked
+          before stops working; the Provider Credentials section says so.
+          Disabling a provider deletes nothing: its schedules stay listed, marked{" "}
+          <em>Not enabled on this server</em>, and report an error instead of
+          running. You can still edit, pause or delete them, or move them to
+          Local Filesystem or Email.
+        </p>
+
         <h3>Connecting cloud providers (wizard)</h3>
+        <p>
+          This section applies only to cloud providers that have been enabled.
+        </p>
         <p style={{ color: "#dc2626", fontWeight: "bold" }}>
-          Cloud providers such as Google, Box, &amp; OneDrive require a business
+          Cloud providers such as Google Drive, Box &amp; OneDrive require a business
           account and will not work with consumer accounts. You will also be
           required to expose the instance to the internet so that the OAuth
           process can complete.
@@ -2582,7 +2615,7 @@ const helpSections: Record<string, HelpSection> = {
           The <strong>Provider Credentials</strong> section lists every
           provider with a status badge: <em>Healthy</em>,{" "}
           <em>Expires in N days</em>, <em>Expired</em>, <em>Auth failed</em>,
-          or <em>Not configured</em>. Cloud cards offer{" "}
+          or <em>Not configured</em>. Cloud cards (enabled providers only) offer{" "}
           <strong>Connect/Reconnect</strong>, <strong>Test Connection</strong>,
           and <strong>Remove</strong>. Email keeps the inline SMTP form with
           its own <strong>Test Connection</strong> button.

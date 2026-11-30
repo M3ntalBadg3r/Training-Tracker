@@ -3,6 +3,7 @@ import { requireAuth, handleAuthError, AuthError } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { authorizeCronRequest } from "@/lib/cron-nonce";
 import { checkCredential, getCredentialHealthSummary } from "@/lib/credential-health";
+import { isDeliveryProviderEnabled } from "@/lib/cloud-exports";
 
 interface CheckBody {
   provider?: string;
@@ -44,6 +45,10 @@ export async function POST(request: NextRequest) {
 
   const results: Array<{ provider: string; status: string; error?: string }> = [];
   for (const provider of providers) {
+    // A stored credential for a provider this server does not offer is kept,
+    // but never contacted: the daily check would otherwise go on probing a
+    // vendor the organisation has not approved.
+    if (!(await isDeliveryProviderEnabled(provider))) continue;
     try {
       const result = await checkCredential(provider);
       results.push({ provider, status: result.status, error: result.error });

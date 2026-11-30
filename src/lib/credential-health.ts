@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { getCloudExportAvailability } from "@/lib/cloud-exports";
 import { sealConfig, openConfig } from "@/lib/crypto";
 import {
   PROVIDER_CONFIG,
@@ -513,5 +514,10 @@ export async function getCredentialHealthSummary(): Promise<HealthSummaryEntry[]
   });
   const byProvider = new Map(rows.map((r) => [r.provider, r]));
 
-  return ALL_TRACKED_PROVIDERS.map((provider) => summariseRow(provider, byProvider.get(provider) ?? null));
+  // Only the providers this server offers, so neither the Scheduled Exports
+  // page nor the expiry banner on the dashboard mentions a disabled one.
+  const { enabled } = await getCloudExportAvailability();
+  return ALL_TRACKED_PROVIDERS.filter(
+    (provider) => provider === SMTP_PROVIDER || (enabled as readonly string[]).includes(provider),
+  ).map((provider) => summariseRow(provider, byProvider.get(provider) ?? null));
 }

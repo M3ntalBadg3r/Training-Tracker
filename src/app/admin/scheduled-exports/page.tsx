@@ -74,6 +74,12 @@ const FORMATS = [
   { value: "pdf", label: "PDF" },
 ];
 
+// Cloud destinations are shown only when this server offers them — see
+// `lib/cloud-export-flag.ts` (CLOUD_EXPORT_PROVIDERS). The list here is every
+// destination the page knows how to configure; `GET …/destinations` decides
+// which cloud ones are visible.
+const ALWAYS_AVAILABLE_DESTINATIONS = new Set(["local", "email"]);
+
 const DESTINATIONS = [
   { value: "local", label: "Local Filesystem", icon: HardDrive },
   { value: "email", label: "Email", icon: Mail },
@@ -332,6 +338,10 @@ export default function ScheduledExportsPage() {
   const [credResult, setCredResult] = useState<{ provider: string; type: "success" | "error"; message: string } | null>(null);
   const [healthByProvider, setHealthByProvider] = useState<Record<string, HealthEntry>>({});
   const [wizardProvider, setWizardProvider] = useState<WizardProvider | null>(null);
+  // Cloud providers this server offers. Starts empty and stays empty if the
+  // request fails, so a cloud option is never shown on a guess.
+  const [cloudEnabled, setCloudEnabled] = useState<string[]>([]);
+  const [cloudSource, setCloudSource] = useState<"env" | "inUse">("env");
 
   // The fetch half, written as a promise chain rather than async/await: an async
   // function called from an effect is treated as writing state synchronously,
@@ -344,17 +354,21 @@ export default function ScheduledExportsPage() {
         fetch("/api/admin/scheduled-exports/credentials"),
         fetch("/api/admin/scheduled-exports/credentials/health"),
         fetch("/api/companies"),
+        fetch("/api/admin/scheduled-exports/destinations"),
       ])
-        .then(([schedsRes, credsRes, healthRes, compsRes]) =>
+        .then(([schedsRes, credsRes, healthRes, compsRes, destRes]) =>
           Promise.all([
             schedsRes.json(),
             credsRes.json() as Promise<Credential[]>,
             healthRes.ok ? (healthRes.json() as Promise<HealthEntry[]>) : null,
             compsRes.ok ? (compsRes.json() as Promise<{ companies: CompanyOption[] }>) : null,
+            destRes.ok ? (destRes.json() as Promise<{ cloud: string[]; source: "env" | "inUse" }>) : null,
           ])
         )
-        .then(([scheds, credsData, healthData, compsData]) => {
+        .then(([scheds, credsData, healthData, compsData, destData]) => {
           setSchedules(scheds);
+          setCloudEnabled(destData?.cloud ?? []);
+          setCloudSource(destData?.source ?? "env");
           if (compsData) setCompanies(compsData.companies);
           setCredentials(credsData);
           // Repopulate form fields with saved non-sensitive values
@@ -389,6 +403,18 @@ export default function ScheduledExportsPage() {
   useEffect(() => {
     refreshData();
   }, [refreshData]);
+
+  const isDestinationEnabled = (value: string) =>
+    ALWAYS_AVAILABLE_DESTINATIONS.has(value) || cloudEnabled.includes(value);
+
+  // The destination menu. A schedule being edited whose cloud destination has
+  // since been disabled keeps that option, marked, so the select still has an
+  // option for its value; choosing another destination drops it.
+  const destinationOptions = DESTINATIONS.filter(
+    (d) => isDestinationEnabled(d.value) || (editingId !== null && d.value === form.destination),
+  ).map((d) => (isDestinationEnabled(d.value) ? d : { ...d, label: `${d.label} (not enabled)` }));
+
+  const visibleCloudProviders = CLOUD_PROVIDERS.filter((cp) => cloudEnabled.includes(cp.provider));
 
   // ─── Schedule CRUD ──────────────────────────────────────────────────────────
 
@@ -640,7 +666,12 @@ export default function ScheduledExportsPage() {
                     <td className="px-4 py-3 text-gray-600">{s.companyName ?? `#${s.companyId}`}</td>
                     <td className="px-4 py-3 text-gray-600">{labelFor(REPORT_TYPES, s.reportType)}</td>
                     <td className="px-4 py-3 uppercase text-xs font-mono text-gray-500">{s.format}</td>
-                    <td className="px-4 py-3 text-gray-600">{labelFor(DESTINATIONS, s.destination)}</td>
+                    <td className="px-4 py-3 text-gray-600">
+                      {labelFor(DESTINATIONS, s.destination)}
+                      {!isDestinationEnabled(s.destination) && (
+                        <span className="block text-xs text-amber-700">Not enabled on this server</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{frequencyLabel(s)}</td>
                     <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
                       {s.lastRunAt
@@ -717,14 +748,29 @@ export default function ScheduledExportsPage() {
         {credsOpen && (
           <div className="border-t border-gray-100 px-6 py-4 space-y-6">
             <p className="text-sm text-gray-500">
-              Configure credentials for each delivery provider. Credentials are stored in the database and shared across all schedules using that provider. Cloud providers use guided OAuth — Training Tracker never sees your password.
+              Configure credentials for each delivery provider. Credentials are stored in the database and shared across all schedules using that provider.
+              {visibleCloudProviders.length > 0 && " Cloud providers use guided OAuth — Training Tracker never sees your password."}
             </p>
-            <p className="text-sm font-bold text-red-600">
-              Cloud providers such as Google, Box, &amp; OneDrive require a business account and will not work with consumer accounts. You will also be required to expose the instance to the internet so that the OAuth process can complete.
-            </p>
+            {visibleCloudProviders.length > 0 && (
+              <p className="text-sm font-bold text-red-600">
+                Cloud providers require a business account and will not work with consumer accounts. You will also be required to expose the instance to the internet so that the OAuth process can complete.
+              </p>
+            )}
+            {visibleCloudProviders.length > 0 && cloudSource === "inUse" && (
+              <p className="text-sm text-gray-600 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">
+                {visibleCloudProviders
+                  .map((cp) => cp.label)
+                  .join(", ")
+                  .replace(/, ([^,]*)$/, " and $1")}{" "}
+                {visibleCloudProviders.length === 1 ? "is" : "are"} shown because{" "}
+                {visibleCloudProviders.length === 1 ? "it was" : "they were"} already set up on this server. Other cloud
+                providers are switched off. A server administrator can choose explicitly with the{" "}
+                <code>CLOUD_EXPORT_PROVIDERS</code> setting.
+              </p>
+            )}
 
             {/* Cloud providers: OAuth wizard */}
-            {CLOUD_PROVIDERS.map((cp) => {
+            {visibleCloudProviders.map((cp) => {
               const health = healthByProvider[cp.provider];
               const configured = !!health?.configured;
               const result = credResult?.provider === cp.provider ? credResult : null;
@@ -1025,7 +1071,7 @@ export default function ScheduledExportsPage() {
               onChange={(e) => setForm((f) => ({ ...f, destination: e.target.value, config: {} }))}
               className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"
             >
-              {DESTINATIONS.map((d) => (
+              {destinationOptions.map((d) => (
                 <option key={d.value} value={d.value}>{d.label}</option>
               ))}
             </select>
