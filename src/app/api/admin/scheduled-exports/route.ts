@@ -3,6 +3,7 @@ import { requireAuth, handleAuthError } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { canAccessCompany, getAuthorizedCompanyIds } from "@/lib/company-scope";
 import { normaliseLocalExportConfig } from "@/lib/export-destinations";
+import { destinationProblem } from "@/lib/cloud-exports";
 
 export async function GET(request: NextRequest) {
   let auth;
@@ -48,6 +49,11 @@ export async function POST(request: NextRequest) {
     }
     if (!(await canAccessCompany(auth.sub, auth.role, cid))) {
       return NextResponse.json({ error: "You do not have access to that company" }, { status: 403 });
+    }
+
+    const destProblem = await destinationProblem(destination);
+    if (destProblem) {
+      return NextResponse.json({ error: destProblem }, { status: 400 });
     }
 
     // `config` is untyped JSON supplied by any company Admin, and for a local

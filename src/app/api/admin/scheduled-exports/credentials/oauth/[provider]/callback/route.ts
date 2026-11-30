@@ -10,6 +10,7 @@ import {
 import { sealConfig, openConfig } from "@/lib/crypto";
 import { requireAuth } from "@/lib/auth";
 import { NONCE_PATTERN } from "@/lib/csp";
+import { cloudProviderDisabledMessage, isDeliveryProviderEnabled } from "@/lib/cloud-exports";
 
 /**
  * Escape text for interpolation into HTML element content.
@@ -228,6 +229,9 @@ export async function GET(
 
   if (!isCloudProvider(provider)) {
     return page("error", "Unknown provider.", 400);
+  }
+  if (!(await isDeliveryProviderEnabled(provider))) {
+    return page("error", cloudProviderDisabledMessage(provider), 400);
   }
 
   const url = new URL(request.url);

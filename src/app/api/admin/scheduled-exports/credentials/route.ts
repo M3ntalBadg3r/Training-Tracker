@@ -8,6 +8,8 @@ import {
   validateCredentialConfig,
   VALID_PROVIDERS,
 } from "@/lib/credential-config";
+import { cloudProviderDisabledMessage, getCloudExportAvailability, isDeliveryProviderEnabled } from "@/lib/cloud-exports";
+import { isCloudExportProviderId } from "@/lib/cloud-export-flag";
 
 /**
  * Per-provider field classification, default-deny — see `lib/credential-config.ts`.
@@ -41,7 +43,12 @@ export async function GET(request: NextRequest) {
     return handleAuthError(error);
   }
 
-  const credentials = await prisma.exportCredential.findMany();
+  // A credential for a cloud provider this server does not offer is left in
+  // the database (re-enabling the provider brings it back) but not listed.
+  const { enabled } = await getCloudExportAvailability();
+  const credentials = (await prisma.exportCredential.findMany()).filter(
+    (c) => !isCloudExportProviderId(c.provider) || enabled.includes(c.provider),
+  );
   // Return non-sensitive config fields; indicate which sensitive fields are set
   const configured = credentials.map((c: typeof credentials[number]) => {
     let cfg: Record<string, unknown> = {};
@@ -91,6 +98,9 @@ export async function POST(request: NextRequest) {
 
     if (!provider || typeof provider !== "string" || !VALID_PROVIDERS.includes(provider)) {
       return NextResponse.json({ error: "Invalid provider" }, { status: 400 });
+    }
+    if (!(await isDeliveryProviderEnabled(provider))) {
+      return NextResponse.json({ error: cloudProviderDisabledMessage(provider) }, { status: 400 });
     }
 
     // Validate before the spread: what follows seals whatever it is handed, and

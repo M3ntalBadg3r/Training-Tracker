@@ -6,7 +6,7 @@ Access & security — JWT authentication with SuperAdmin / Admin / User roles sc
 
 Data in — Bulk CSV/Excel import with automatic column mapping, name and email cleansing, strict date-format detection (including recovery of day/month-transposed Excel dates), and a Data Clean-Up console for fixing malformed names and future-dated completions. Country → region → theatre mapping is admin-managed and acts as the source of truth during import.
 
-Data out — Thirteen interactive reports with KPI strips, drill-down charts, and grouping, including Trained but Not Certified, Legacy Replacement Gap, Learner Achievement Scorecard, Coverage/Compliance, Theatre/Region/Country Comparison, Country Coverage by Function, Catalogue Health, Program Compliance Trend, and Renewal Forecast. Everything exports to CSV, Excel, or PDF, and any report can be put on a schedule with delivery to local disk, email, Google Drive, Box, or OneDrive via guided OAuth wizards with credential-expiry monitoring.
+Data out — Thirteen interactive reports with KPI strips, drill-down charts, and grouping, including Trained but Not Certified, Legacy Replacement Gap, Learner Achievement Scorecard, Coverage/Compliance, Theatre/Region/Country Comparison, Country Coverage by Function, Catalogue Health, Program Compliance Trend, and Renewal Forecast. Everything exports to CSV, Excel, or PDF, and any report can be put on a schedule with delivery to local disk or email. Delivery to Google Drive, Box or OneDrive is also available, switched off by default, for a server administrator to enable (see [Cloud export destinations](#cloud-export-destinations-off-by-default)).
 
 Partner programs — Fully data-driven compliance dashboards: every program defined in Program Data gets its own country, region, country-set, theatre, and global views — with per-country or pooled counting for regions and custom country sets, per-theatre minimums, and OR-logic alternative trainings — with no code changes required. A program's **By Theatre** view can also count each partner's own **target countries** inside the theatre, the By Theatre and By Country Set views can each require a per-partner minimum number of countries, and tiered programs can carry requirements that apply at every tier.
 
@@ -442,6 +442,7 @@ would be — so the jobs simply never run.
 | `TRUSTED_PROXIES` | *(Recommended in production)* Comma-separated list of trusted reverse-proxy IPs whose `X-Forwarded-For` entries are stripped when extracting the real client IP for rate limiting. Defaults to `127.0.0.1,::1`. Only plain IPv4/IPv6 literals are matched — **CIDR ranges and hostnames are not supported** and are ignored with a warning. Equivalent spellings of one IPv6 address are matched (`::1` and `0:0:0:0:0:0:0:1`), but an IPv4-mapped address is a different value: `::ffff:127.0.0.1` does **not** match a `127.0.0.1` entry, so list both spellings if your proxy presents the mapped form. See the note below on why an incorrect value here is quiet. |
 | `NODE_EXTRA_CA_CERTS` | *(Optional)* Path to a CA bundle Node should trust in addition to its built-ins — set this when running behind an SSL-inspecting proxy/firewall so Prisma engine downloads and outbound HTTPS succeed. The installer sets it to `/etc/ssl/certs/ca-certificates.crt` automatically on Debian. |
 | `EXPORT_ROOT` | *(Optional)* Folder that scheduled exports delivered to the local filesystem may write into. Defaults to `<app dir>/exports` (i.e. `/opt/training-tracker/exports` on a standard install). A schedule pointing anywhere else is refused. On a systemd host, a value outside `/opt/training-tracker` also needs a matching `ReadWritePaths=` drop-in. |
+| `CLOUD_EXPORT_PROVIDERS` | *(Optional)* Which cloud destinations scheduled exports may use: `google-drive`, `box`, `onedrive` (comma-separated), or `all` / `none`. **Off by default.** Left out entirely, any cloud provider already configured on an upgraded install stays on and the rest are off; once set, it alone decides. A **restart, not a rebuild**. See [Cloud export destinations](#cloud-export-destinations-off-by-default). |
 | `BACKUP_ROOT` | *(Optional)* Folder that backup archives are written to, and the only tree the folder picker on the Backup page can browse. Defaults to `<app dir>/backups`, with the same `ReadWritePaths=` caveat as `EXPORT_ROOT`. |
 | `CSP_MODE` | *(Optional)* How strictly the Content-Security-Policy is applied — the browser rule deciding which scripts a page may run. `enforce` (the default) allows only scripts Training Tracker itself put on the page, which is what stops an injected `<script>` from running. `report-only` applies the same rules but merely reports violations to the browser console instead of blocking — useful for finding out *which* script is at fault, but **no policy is enforced at all while it is on**, so treat it as a short diagnostic window and not as a safer middle setting. (Page framing, content-type sniffing, referrer and permissions protections are unaffected — those are sent separately — but script, form, plugin and connection restrictions all lapse.) If you need to run this way for more than a few minutes, use `legacy` instead: it is looser than the default but it does enforce. `legacy` restores the older, looser policy. Read on every request, so a change takes a **restart, not a rebuild**. |
 | `GITHUB_TOKEN` | *(Optional)* GitHub personal access token — required for update checks **and git pulls** on private repositories |
@@ -1182,9 +1183,27 @@ Click **Add Schedule** and configure:
 |-------------|----------------|
 | **Local Filesystem** | Output path on the server, inside the exports folder; optional retention count |
 | **Email** | Recipient address; SMTP credentials in Provider Credentials |
-| **Google Drive** | Folder ID (optional); OAuth credentials connected via the wizard |
-| **Box** | Folder ID (optional); OAuth credentials connected via the wizard |
-| **OneDrive** | Folder path (optional); Azure app + delegated OAuth connected via the wizard |
+| **Google Drive** *(off by default)* | Folder ID (optional); OAuth credentials connected via the wizard |
+| **Box** *(off by default)* | Folder ID (optional); OAuth credentials connected via the wizard |
+| **OneDrive** *(off by default)* | Folder path (optional); Azure app + delegated OAuth connected via the wizard |
+
+#### Cloud export destinations (off by default)
+
+Google Drive, Box and OneDrive are **switched off** unless a server administrator enables them. While a provider is off it does not appear anywhere on the Scheduled Exports page or in the credential-expiry banner, and the server refuses to save, connect, test or run anything for it — hiding it on the page is not the only thing stopping it.
+
+Enable the ones your organisation has approved in `.env`, then restart the app (no rebuild needed):
+
+```bash
+CLOUD_EXPORT_PROVIDERS="onedrive"                 # just OneDrive
+CLOUD_EXPORT_PROVIDERS="google-drive,box,onedrive" # all three (or "all")
+CLOUD_EXPORT_PROVIDERS=""                         # none (or "none")
+```
+
+A name the server does not recognise is ignored and reported in the startup log.
+
+**Upgrading an install that already uses one?** While `CLOUD_EXPORT_PROVIDERS` is not in `.env` at all, any cloud provider that already has a saved credential or a schedule stays enabled, so nothing that works today stops working, and the page says why it is still shown. Every other cloud provider is off. Once you add the setting, it alone decides.
+
+Turning a provider off deletes nothing. Its saved credential and any schedules that use it are kept. Those schedules stay listed, marked *Not enabled on this server*, and report an error instead of running, and you can still edit, pause, delete or move them to another destination. Turning the provider back on restores everything as it was.
 
 Exports written to the local filesystem must land inside the server's exports
 folder — `<app dir>/exports` by default, or whatever `EXPORT_ROOT` is set to in
@@ -1195,14 +1214,14 @@ restriction existed.
 
 #### Provider Credentials
 
-> **⚠ Cloud providers such as Google, Box, & OneDrive require a business account and will not work with consumer accounts. You will also be required to expose the instance to the internet so that the OAuth process can complete.**
+> **⚠ Cloud providers (Google Drive, Box and OneDrive — [off by default](#cloud-export-destinations-off-by-default)) require a business account and will not work with consumer accounts. You will also be required to expose the instance to the internet so that the OAuth process can complete.**
 
 Expand the **Provider Credentials** section to manage authentication for each delivery provider.
 
 - **Email (SMTP)** keeps an inline form (host, port, username, password, from address) plus a **Test Connection** button. Each field is checked when you save — the host must be a hostname or an IP address and the port a number between 1 and 65535 — so a typo is reported straight away instead of surfacing later as a failed delivery.
   - **Certificate checking.** Training Tracker verifies the mail server's TLS certificate. If your server presents a self-signed or otherwise untrusted certificate, tick **Allow self-signed certificate (less secure)** on the SMTP form and save. Leave it off wherever you can: with it on, an intercepted connection is indistinguishable from a genuine one, and the SMTP password is what is at stake.
   - *Upgrading?* Certificate checking used to be off for every SMTP credential. If scheduled mail stops going out after this update and the error reads "Could not connect to the configured host and port", your mail server is presenting a certificate this server does not trust — either install a trusted certificate on the mail server, or tick **Allow self-signed certificate** on the SMTP credential and save.
-- **Google Drive**, **Box**, and **OneDrive** each have a **Connect with…** button that launches a guided OAuth wizard. Training Tracker:
+- **Google Drive**, **Box**, and **OneDrive**, when enabled, each have a **Connect with…** button that launches a guided OAuth wizard. Training Tracker:
   1. Shows the redirect URI you must register in the provider's developer console (with a Copy button).
   2. Walks you through registering an OAuth app in Google Cloud Console / Box Developer Console / Microsoft Entra.
   3. Opens a popup to the provider's consent screen and captures the resulting refresh token automatically.
