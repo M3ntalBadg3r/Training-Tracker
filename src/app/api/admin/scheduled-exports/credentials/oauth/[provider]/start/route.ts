@@ -15,6 +15,7 @@ import {
 import { sealConfig, openConfig } from "@/lib/crypto";
 import { readJsonBody } from "@/lib/request-body";
 import { tenantIdProblem, validateCredentialConfig } from "@/lib/credential-config";
+import { cloudProviderDisabledMessage, isDeliveryProviderEnabled } from "@/lib/cloud-exports";
 
 interface StartBody {
   clientId?: string;
@@ -37,6 +38,12 @@ export async function POST(
   const { provider } = await params;
   if (!isCloudProvider(provider)) {
     return NextResponse.json({ error: `Unknown provider: ${provider}` }, { status: 400 });
+  }
+  // Checked before anything is stored: this route writes a pending credential
+  // row, and with CLOUD_EXPORT_PROVIDERS unset a stored credential is what
+  // keeps a provider enabled, so letting the write through would enable it.
+  if (!(await isDeliveryProviderEnabled(provider))) {
+    return NextResponse.json({ error: cloudProviderDisabledMessage(provider) }, { status: 400 });
   }
 
   const parsed = await readJsonBody(request);

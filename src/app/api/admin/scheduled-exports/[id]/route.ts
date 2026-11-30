@@ -3,6 +3,7 @@ import { requireAuth, handleAuthError } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { canAccessCompany } from "@/lib/company-scope";
 import { normaliseLocalExportConfig } from "@/lib/export-destinations";
+import { destinationProblem } from "@/lib/cloud-exports";
 
 export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   let auth;
@@ -34,6 +35,16 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         return NextResponse.json({ error: "You do not have access to that company" }, { status: 403 });
       }
       nextCompanyId = cid;
+    }
+
+    // Only a destination being set or changed is checked, so a schedule on a
+    // cloud provider that has since been disabled can still be edited, paused
+    // or moved to another destination. It will not run until then (run-export).
+    if (destination !== undefined && destination !== existing.destination) {
+      const destProblem = await destinationProblem(destination);
+      if (destProblem) {
+        return NextResponse.json({ error: destProblem }, { status: 400 });
+      }
     }
 
     // Validate against the destination this row will *end up* with: a PUT that

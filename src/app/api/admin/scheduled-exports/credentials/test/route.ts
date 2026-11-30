@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuth, handleAuthError } from "@/lib/auth";
 import { checkCredential } from "@/lib/credential-health";
+import { cloudProviderDisabledMessage, isDeliveryProviderEnabled } from "@/lib/cloud-exports";
 
 export async function POST(request: NextRequest) {
   try {
@@ -19,6 +20,14 @@ export async function POST(request: NextRequest) {
   const provider = String((body as { provider?: unknown } | null)?.provider ?? "");
   if (!provider) {
     return NextResponse.json({ success: false, error: "provider is required" }, { status: 400 });
+  }
+  // A connection test opens a real connection to the provider, so a provider
+  // this server does not offer is not tested either.
+  if (!(await isDeliveryProviderEnabled(provider))) {
+    return NextResponse.json(
+      { success: false, error: cloudProviderDisabledMessage(provider) },
+      { status: 400 },
+    );
   }
 
   try {

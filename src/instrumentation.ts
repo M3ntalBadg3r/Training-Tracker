@@ -69,6 +69,7 @@
 
 import type { TrustedProxies } from "@/lib/client-ip";
 import type { assessNodeVersion } from "@/lib/node-runtime";
+import type { CloudExportFlag } from "@/lib/cloud-export-flag";
 
 type NodeAssessment = ReturnType<typeof assessNodeVersion>;
 
@@ -93,7 +94,8 @@ const HEX_32_BYTES = /^[0-9a-fA-F]{64}$/;
 function collectFindings(
   env: NodeJS.ProcessEnv,
   trusted: TrustedProxies,
-  nodeRuntime: NodeAssessment
+  nodeRuntime: NodeAssessment,
+  cloudExports: CloudExportFlag = { mode: "unset" }
 ): Finding[] {
   const findings: Finding[] = [];
   const add = (level: Level, variable: string, message: string) =>
@@ -239,6 +241,19 @@ function collectFindings(
     }
   }
 
+  // Silent while unset (the default — cloud exports off unless already in use)
+  // and while every name is recognised. An unrecognised name is ignored, which
+  // fails closed — the provider it was meant to name stays off — so the only
+  // way an operator learns their typo did nothing is this line.
+  if (cloudExports.mode === "explicit" && cloudExports.unknown.length) {
+    add(
+      "warn",
+      "CLOUD_EXPORT_PROVIDERS",
+      `contains ${cloudExports.unknown.length} name(s) that are not cloud export providers and are ignored: ` +
+        `${cloudExports.unknown.join(", ")}. Valid names are google-drive, box and onedrive (or all / none).`
+    );
+  }
+
   return findings;
 }
 
@@ -269,11 +284,13 @@ export async function register(): Promise<void> {
   // is flagged by Turbopack's edge-runtime check on every build (see
   // deploy/lib/node-runtime.mjs).
   const { assessRunningNode } = await import("@/lib/node-runtime");
+  const { readCloudExportFlag } = await import("@/lib/cloud-export-flag");
 
   const findings = collectFindings(
     process.env,
     resolveTrustedProxies(process.env.TRUSTED_PROXIES),
-    assessRunningNode()
+    assessRunningNode(),
+    readCloudExportFlag()
   );
   // In development a healthy install is completely silent. In production it
   // prints exactly one line — the trusted-proxy set, which is deliberately

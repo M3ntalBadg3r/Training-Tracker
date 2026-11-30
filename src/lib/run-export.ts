@@ -20,6 +20,8 @@ import {
   readCredentialConfig,
   describeDeliveryError,
 } from "@/lib/credential-health";
+import { cloudProviderDisabledMessage, isDeliveryProviderEnabled } from "@/lib/cloud-exports";
+import { isCloudExportProviderId } from "@/lib/cloud-export-flag";
 import type { ScheduledExport } from "@prisma/client";
 
 function buildFilename(schedule: ScheduledExport): string {
@@ -45,6 +47,17 @@ function requireRefreshToken(provider: string, cred: Record<string, unknown>): s
 export async function runExport(schedule: ScheduledExport): Promise<{ status: string; error?: string }> {
   let credentialProvider: string | null = null;
   try {
+    // A cloud destination this server does not offer (CLOUD_EXPORT_PROVIDERS)
+    // is refused here as well as at save time: a schedule saved while the
+    // provider was enabled must stop delivering once it is not. Thrown as an
+    // ExportConfigError so the message reaches lastError verbatim, and before
+    // the report is built or `credentialProvider` is set, so no work is wasted
+    // and the stored credential is not marked failed for a refusal that has
+    // nothing to do with it.
+    if (isCloudExportProviderId(schedule.destination) && !(await isDeliveryProviderEnabled(schedule.destination))) {
+      throw new ExportConfigError(cloudProviderDisabledMessage(schedule.destination));
+    }
+
     const reportResult = await fetchReportData(schedule.reportType as ReportType, schedule.companyId);
     const buffer = generateExportBuffer(reportResult.data, reportResult.columns, schedule.format, reportResult.title);
     const filename = buildFilename(schedule);
