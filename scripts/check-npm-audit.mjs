@@ -54,17 +54,37 @@ import { execFileSync } from "node:child_process";
  * Each entry says why the vulnerable code is not reachable here (or not worth
  * the cost of the fix), and `recheck` says what should make someone look again.
  */
+/**
+ * basic-ftp is reachable only through box-node-sdk's proxy support, so every
+ * advisory against it shares one reason and one trigger. Stated once so the
+ * entries cannot drift apart.
+ */
+const BASIC_FTP_REASON =
+  "Runtime dependency of box-node-sdk, via proxy-agent -> pac-proxy-agent -> get-uri. " +
+  "basic-ftp is only used when a PAC proxy script is fetched over ftp://, and the app " +
+  "never gives the Box SDK a proxy configuration (box-upload.ts builds a BoxClient with " +
+  "no network session). get-uri 6 pins basic-ftp ^5, so the fixed 6.x is out of range " +
+  "while box-node-sdk stays on proxy-agent ^6 (still true of 10.20.0); npm's suggested " +
+  "fix is a downgrade of box-node-sdk to 3.x.";
+const BASIC_FTP_RECHECK =
+  "a box-node-sdk release that moves to proxy-agent >= 8 (get-uri 8, basic-ftp ^6.2.4), " +
+  "or the app configuring a proxy for Box";
+
 const ACCEPTED = [
+  { id: "GHSA-c475-qrg2-pj4r", package: "basic-ftp", reason: BASIC_FTP_REASON, recheck: BASIC_FTP_RECHECK },
+  { id: "GHSA-5pm8-86m8-9m6r", package: "basic-ftp", reason: BASIC_FTP_REASON, recheck: BASIC_FTP_RECHECK },
+  { id: "GHSA-r4jh-29pc-gfqr", package: "basic-ftp", reason: BASIC_FTP_REASON, recheck: BASIC_FTP_RECHECK },
   {
-    id: "GHSA-c475-qrg2-pj4r",
-    package: "basic-ftp",
+    id: "GHSA-7589-6fvf-x4pw",
+    package: "effect",
     reason:
-      "Runtime dependency of box-node-sdk, via proxy-agent -> pac-proxy-agent -> get-uri. " +
-      "basic-ftp is only used when a PAC proxy script is fetched over ftp://, and the app " +
-      "never gives the Box SDK a proxy configuration (export-destinations.ts). get-uri pins " +
-      "basic-ftp ^5, so the fixed 6.x is out of range; npm's suggested fix is a downgrade of " +
-      "box-node-sdk to 3.x.",
-    recheck: "a box-node-sdk or get-uri release that moves to basic-ftp >= 6.2.1, or the app configuring a proxy for Box",
+      "Via the prisma CLI -> @prisma/config, which pins effect at exactly 3.20.0 in every 7.x " +
+      "release (7.10.1 included), so the fixed 3.22.x is out of range without an override of " +
+      "an exact pin in the tool that runs migrations on installed systems. The ReDoS is in " +
+      "Schema.TemplateLiteral, which @prisma/config never uses (checked against its dist: " +
+      "Struct/String/optional/Array/Boolean/NullOr/NonEmptyString only), and the only thing " +
+      "it decodes is this repository's own prisma.config.ts.",
+    recheck: "a Prisma 7.x release whose @prisma/config moves to effect >= 3.22.1, or the Prisma 8 upgrade",
   },
   {
     id: "GHSA-g3hv-75wg-m249",
